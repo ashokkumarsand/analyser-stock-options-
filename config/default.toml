@@ -1,0 +1,29 @@
+[data]
+base_dir = "data"
+raw_dir = "data/raw"
+parquet_dir = "data/parquet"
+metadata_db = "data/metadata.db"
+
+[data.fetch]
+primary_source = "bhavcopy"
+fallback_source = "jugaad"
+rate_limit_seconds = 1.5
+max_retries = 3
+retry_delay_seconds = 5
+
+[pricing]
+risk_free_rate = 0.065       # Default 6.5% (approximate MIBOR)
+dividend_yield = 0.012       # Approximate for NIFTY
+iv_solver_max_iter = 100
+iv_solver_tolerance = 1e-6
+
+[backtest]
+default_capital = 1_000_000
+slippage_model = "fixed_bps"
+slippage_bps = 5             # 0.05% slippage
+commission_per_lot = 20      # INR per lot
+
+[display]
+currency = "INR"
+date_format = "%Y-%m-%d"
+decimal_places = 2

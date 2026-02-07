@@ -1,0 +1,39 @@
+[NIFTY]
+name = "Nifty 50"
+exchange = "NSE"
+instrument_type = "OPTIDX"
+underlying_symbol = "NIFTY"
+strike_interval = 50
+option_style = "european"
+settlement = "cash"
+weekly_expiry = true
+
+[BANKNIFTY]
+name = "Bank Nifty"
+exchange = "NSE"
+instrument_type = "OPTIDX"
+underlying_symbol = "BANKNIFTY"
+strike_interval = 100
+option_style = "european"
+settlement = "cash"
+weekly_expiry = true
+
+[FINNIFTY]
+name = "Fin Nifty"
+exchange = "NSE"
+instrument_type = "OPTIDX"
+underlying_symbol = "FINNIFTY"
+strike_interval = 50
+option_style = "european"
+settlement = "cash"
+weekly_expiry = true
+
+[MIDCPNIFTY]
+name = "Midcap Nifty"
+exchange = "NSE"
+instrument_type = "OPTIDX"
+underlying_symbol = "MIDCPNIFTY"
+strike_interval = 25
+option_style = "european"
+settlement = "cash"
+weekly_expiry = true
