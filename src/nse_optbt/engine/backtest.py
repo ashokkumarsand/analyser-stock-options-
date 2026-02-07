@@ -290,26 +290,33 @@ class Backtester:
             return True
 
         if timing == EntryTiming.DTE_RANGE:
-            # Find the nearest expiry and check if DTE is in range
-            nearest_expiry = self._get_nearest_expiry(chain_df, d)
-            if nearest_expiry is None:
-                return False
-            dte = (nearest_expiry - d).days
-            return entry.dte_min <= dte <= entry.dte_max
+            # Find any expiry with DTE in the target range
+            expiries = self._get_sorted_expiries(chain_df, d)
+            for expiry in expiries:
+                dte = (expiry - d).days
+                if entry.dte_min <= dte <= entry.dte_max:
+                    return True
+            return False
 
         if timing == EntryTiming.EVERY_EXPIRY:
-            # Enter if today is the start of a new expiry cycle
-            # (i.e. the nearest expiry DTE falls within the entry window)
-            nearest_expiry = self._get_nearest_expiry(chain_df, d)
-            if nearest_expiry is None:
-                return False
-            dte = (nearest_expiry - d).days
-            # Check that we don't already have a position for this expiry
-            for pos in portfolio.open_positions.values():
-                for leg in pos.legs:
-                    if leg.expiry_date == nearest_expiry:
-                        return False
-            return entry.dte_min <= dte <= entry.dte_max
+            # Find any expiry in range that we don't already have a position for
+            expiries = self._get_sorted_expiries(chain_df, d)
+            for expiry in expiries:
+                dte = (expiry - d).days
+                if not (entry.dte_min <= dte <= entry.dte_max):
+                    continue
+                # Check that we don't already have a position for this expiry
+                already_open = False
+                for pos in portfolio.open_positions.values():
+                    for leg in pos.legs:
+                        if leg.expiry_date == expiry:
+                            already_open = True
+                            break
+                    if already_open:
+                        break
+                if not already_open:
+                    return True
+            return False
 
         if timing == EntryTiming.SIGNAL:
             # Custom signal -- not implemented yet
@@ -361,11 +368,20 @@ class Backtester:
             logger.debug("No valid expiry dates found on %s", d)
             return None
 
+        # Find the base expiry that falls within the DTE entry range
+        entry = self._strategy.entry
+        base_expiry_idx = 0
+        for i, exp in enumerate(expiry_dates):
+            dte = (exp - d).days
+            if entry.dte_min <= dte <= entry.dte_max:
+                base_expiry_idx = i
+                break
+
         # Build resolved legs
         resolved_legs: list[ResolvedLeg] = []
         for leg, strike in resolved_pairs:
-            # Select expiry based on expiry_offset
-            expiry_idx = min(leg.expiry_offset, len(expiry_dates) - 1)
+            # Select expiry: base_expiry_idx + expiry_offset for calendar spreads etc.
+            expiry_idx = min(base_expiry_idx + leg.expiry_offset, len(expiry_dates) - 1)
             expiry = expiry_dates[expiry_idx]
 
             # Get entry price from chain

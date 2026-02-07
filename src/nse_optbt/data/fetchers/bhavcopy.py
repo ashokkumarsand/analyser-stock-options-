@@ -52,7 +52,7 @@ _NSE_HEADERS = {
 
 _MAX_RETRIES = 3
 _RETRY_BACKOFF = 2.0        # seconds; doubles on each retry
-_RATE_LIMIT_SLEEP = 1.0     # seconds between consecutive downloads
+_RATE_LIMIT_SLEEP = 2.5     # seconds between consecutive downloads
 
 # Standard output columns (order matters)
 _OUT_COLUMNS = [
@@ -132,6 +132,7 @@ class BhavCopyFetcher(DataFetcher):
         self._cache_dir.mkdir(parents=True, exist_ok=True)
         self._timeout = timeout
         self._last_request_ts: float = 0.0
+        self._client: Optional[httpx.Client] = None
 
     # ------------------------------------------------------------------
     # Internal download helpers
@@ -142,6 +143,28 @@ class BhavCopyFetcher(DataFetcher):
         elapsed = time.monotonic() - self._last_request_ts
         if elapsed < _RATE_LIMIT_SLEEP:
             time.sleep(_RATE_LIMIT_SLEEP - elapsed)
+
+    def _get_client(self) -> httpx.Client:
+        """Return a persistent HTTP client with NSE session cookies."""
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.Client(
+                headers=_NSE_HEADERS,
+                timeout=self._timeout,
+                follow_redirects=True,
+            )
+            # Establish session cookies by visiting NSE homepage
+            try:
+                self._client.get("https://www.nseindia.com/")
+                time.sleep(1.5)
+            except Exception:
+                pass  # Continue even if homepage fails
+        return self._client
+
+    def _refresh_session(self) -> None:
+        """Close and re-create the HTTP session (e.g. after 403)."""
+        if self._client and not self._client.is_closed:
+            self._client.close()
+        self._client = None
 
     def _download_zip(self, trade_date: date) -> bytes:
         """Download the bhav copy ZIP (with retries), return raw bytes."""
@@ -154,17 +177,11 @@ class BhavCopyFetcher(DataFetcher):
         for attempt in range(1, _MAX_RETRIES + 1):
             self._rate_limit()
             try:
-                with httpx.Client(
-                    headers=_NSE_HEADERS,
-                    timeout=self._timeout,
-                    follow_redirects=True,
-                ) as client:
-                    # Hit the NSE home page first to get cookies
-                    client.get("https://www.nseindia.com/")
-                    resp = client.get(url)
-                    resp.raise_for_status()
-                    self._last_request_ts = time.monotonic()
-                    return resp.content
+                client = self._get_client()
+                resp = client.get(url)
+                resp.raise_for_status()
+                self._last_request_ts = time.monotonic()
+                return resp.content
 
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
@@ -172,19 +189,24 @@ class BhavCopyFetcher(DataFetcher):
                     "HTTP %d for %s (attempt %d/%d)",
                     status, url, attempt, _MAX_RETRIES,
                 )
-                # 403/404 — no point retrying
-                if status in (403, 404):
+                if status == 403:
+                    # Session expired — refresh and retry
+                    self._refresh_session()
+                    last_exc = exc
+                elif status == 404:
                     raise FileNotFoundError(
                         f"Bhav copy not available for {trade_date} "
                         f"(HTTP {status})"
                     ) from exc
-                last_exc = exc
+                else:
+                    last_exc = exc
 
             except (httpx.ConnectError, httpx.ReadTimeout, httpx.PoolTimeout) as exc:
                 logger.warning(
                     "Connection error for %s (attempt %d/%d): %s",
                     url, attempt, _MAX_RETRIES, exc,
                 )
+                self._refresh_session()
                 last_exc = exc
 
             time.sleep(backoff)
@@ -246,21 +268,24 @@ class BhavCopyFetcher(DataFetcher):
     @staticmethod
     def _map_columns(df: pd.DataFrame, trade_date: date, underlying_close: float | None) -> pd.DataFrame:
         """Map raw bhav copy columns to the standard output schema."""
-        out = pd.DataFrame()
-        out["date"] = trade_date
-        out["symbol"] = df["SYMBOL"].values
-        out["expiry_date"] = pd.to_datetime(df["EXPIRY_DT"], format="%d-%b-%Y")
-        out["strike"] = df["STRIKE_PR"].astype(float).values
-        out["option_type"] = df["OPTION_TYP"].str.strip().values
-        out["open"] = df["OPEN"].astype(float).values
-        out["high"] = df["HIGH"].astype(float).values
-        out["low"] = df["LOW"].astype(float).values
-        out["close"] = df["CLOSE"].astype(float).values
-        out["settle_price"] = df["SETTLE_PR"].astype(float).values
-        out["volume"] = (df["VAL_INLACS"].astype(float) * 100_000).astype(int).values  # lakhs -> absolute
-        out["oi"] = df["OPEN_INT"].astype(int).values
-        out["contracts"] = df["CONTRACTS"].astype(int).values
-        out["underlying_close"] = underlying_close
+        n = len(df)
+        val_col = "VAL_INLAKH" if "VAL_INLAKH" in df.columns else "VAL_INLACS"
+        out = pd.DataFrame({
+            "date": [trade_date] * n,
+            "symbol": df["SYMBOL"].values,
+            "expiry_date": pd.to_datetime(df["EXPIRY_DT"], format="%d-%b-%Y").values,
+            "strike": df["STRIKE_PR"].astype(float).values,
+            "option_type": df["OPTION_TYP"].str.strip().values,
+            "open": df["OPEN"].astype(float).values,
+            "high": df["HIGH"].astype(float).values,
+            "low": df["LOW"].astype(float).values,
+            "close": df["CLOSE"].astype(float).values,
+            "settle_price": df["SETTLE_PR"].astype(float).values,
+            "volume": (df[val_col].astype(float) * 100_000).astype(int).values,
+            "oi": df["OPEN_INT"].astype(int).values,
+            "contracts": df["CONTRACTS"].astype(int).values,
+            "underlying_close": [underlying_close] * n,
+        })
         return out[_OUT_COLUMNS]
 
     # ------------------------------------------------------------------

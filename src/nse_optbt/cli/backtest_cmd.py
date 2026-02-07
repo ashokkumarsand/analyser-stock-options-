@@ -202,35 +202,21 @@ def run(
 
         console.print(f"  Effective period: {eff_start} to {eff_end}")
 
-        # Read option data
-        option_data = store.read_options(symbol, eff_start, eff_end)
-        if option_data.empty:
-            console.print("[red]No option data found in the date range.[/red]")
-            raise typer.Exit(code=1)
+        # Run backtest using the actual engine
+        from ..engine.backtest import Backtester
 
-        console.print(f"  Data rows loaded: {len(option_data):,}")
+        console.print("  Running backtester...")
         console.print()
 
-        # Run backtest
-        # NOTE: The Backtester engine is expected to exist at engine.backtester
-        # For now we construct the result from the strategy and data
-        from ..engine.results import BacktestResult
-
-        # The actual backtester would be called here:
-        # from ..engine.backtester import Backtester
-        # bt = Backtester(strategy=strat, data=option_data, capital=capital, symbol=symbol)
-        # result = bt.run()
-
-        # Placeholder: create an empty result for demonstration
-        console.print("[yellow]Backtester engine not yet implemented. "
-                       "Showing empty result structure.[/yellow]")
-        result = BacktestResult(
-            strategy_name=strat.name,
+        bt = Backtester(
+            strategy=strat,
             symbol=symbol,
             from_date=eff_start,
             to_date=eff_end,
-            initial_capital=capital,
+            store=store,
+            capital=capital,
         )
+        result = bt.run()
 
         # Print summary
         from ..analysis.metrics import PerformanceMetrics
@@ -315,6 +301,7 @@ def compare(
 
     try:
         from ..data.storage import ParquetStore
+        from ..engine.backtest import Backtester
         from ..engine.results import BacktestResult
         from ..analysis.comparison import BacktestComparison
         from ..analysis.metrics import PerformanceMetrics
@@ -335,14 +322,15 @@ def compare(
             console.print(f"  Running: {strat_name}...")
             strat = _get_strategy_builder(strat_name)
 
-            # Placeholder result (actual engine call would go here)
-            result = BacktestResult(
-                strategy_name=strat.name,
+            bt = Backtester(
+                strategy=strat,
                 symbol=symbol,
                 from_date=eff_start,
                 to_date=eff_end,
-                initial_capital=capital,
+                store=store,
+                capital=capital,
             )
+            result = bt.run()
             results.append(result)
 
         # Compare

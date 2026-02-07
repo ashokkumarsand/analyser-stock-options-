@@ -67,8 +67,8 @@ def fetch(
 
         # Select fetcher
         if source == "bhavcopy":
-            from ..data.fetchers.bhavcopy import BhavcopyFetcher
-            fetcher = BhavcopyFetcher()
+            from ..data.fetchers.bhavcopy import BhavCopyFetcher
+            fetcher = BhavCopyFetcher()
         elif source == "jugaad":
             from ..data.fetchers.jugaad import JugaadFetcher
             fetcher = JugaadFetcher()
@@ -111,7 +111,7 @@ def fetch(
 
             for trade_date in unfetched:
                 try:
-                    df = fetcher.fetch(symbol=symbol, trade_date=trade_date)
+                    df = fetcher.fetch_option_chain(symbol=symbol, trade_date=trade_date)
 
                     if df is not None and not df.empty:
                         clean_df, warnings = validate_option_data(df)
